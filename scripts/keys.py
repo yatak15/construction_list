@@ -119,11 +119,54 @@ def normalize_org(name: str) -> str:
     return re.sub(r"\s+", "", s)
 
 
+PREFS = ["北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
+         "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県",
+         "岐阜県", "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県",
+         "鳥取県", "島根県", "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県",
+         "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県"]
+PREF_CODES = {p: i + 1 for i, p in enumerate(PREFS)}  # JIS X 0401。不明・複数は 0
+
+
+def pref_code(pref: str) -> int:
+    return PREF_CODES.get(pref or "", 0)
+
+
+# 住所を表す括弧書き（「（千葉県船橋市）」など）は施設名から外す
+_ADDR = re.compile(r"[（(][^（）()]*(都|道|府|県|市|区|町|村|\d)[^（）()]*[）)]")
+_NOISE_WORDS = ["計画地", "計画", "事業", "プロジェクト"]
+
+
 def normalize_facility(name: str) -> str:
-    s = unicodedata.normalize("NFKC", name)
+    """施設名の比較用キー。表示名はそのまま残し、このキーで突き合わせる。"""
+    s = unicodedata.normalize("NFKC", name or "")
     for x in FACILITY_NOISE:
         s = s.replace(unicodedata.normalize("NFKC", x), "")
-    return re.sub(r"\s+", "", s)
+    s = _ADDR.sub("", s)
+    s = re.split(r"[、,]", s)[0]                    # 「施設名、所在地」形式
+    s = re.sub(r"[（(][^（）()]*[）)]", "", s)      # 残りの括弧書きは別名として facility_aliases へ
+    return _squash(s)
+
+
+def _squash(s: str) -> str:
+    s = re.sub(r"[\s・/／\-]", "", s)
+    s = re.sub(r"(?<=市)(の|内)", "", s)           # 「津市の～」「津市内～」
+    for w in _NOISE_WORDS:
+        s = s.replace(w, "")
+    return s.upper()
+
+
+def facility_aliases(name: str) -> list:
+    """括弧書きの別名（「ナゴヤ劇場 by PARCO（旧名古屋四季劇場）」の後半など）を返す。"""
+    s = unicodedata.normalize("NFKC", name or "")
+    for x in FACILITY_NOISE:
+        s = s.replace(unicodedata.normalize("NFKC", x), "")
+    s = _ADDR.sub("", s)
+    out = []
+    for a in re.findall(r"[（(]([^（）()]*)[）)]", s):
+        a = re.sub(r"^旧\s*", "", a)
+        if a:
+            out.append(_squash(a))
+    return out
 
 
 if __name__ == "__main__":
